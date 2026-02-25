@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Scratch Feature Tracing Game</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:'Segoe UI',sans-serif;background:#1a1a2e;min-height:100vh;display:flex;flex-direction:column;align-items:center;padding:12px;user-select:none}
+h1{color:#fff;font-size:clamp(14px,3vw,22px);margin-bottom:6px;text-align:center}
+.score{color:#ffd700;font-size:13px;margin-bottom:10px}
+.game{display:flex;gap:10px;width:100%;max-width:900px;flex-wrap:wrap;justify-content:center}
+.left,.right{display:flex;flex-direction:column;gap:8px;flex:1;min-width:140px}
+.item{background:#16213e;border:2px solid #0f3460;border-radius:10px;padding:8px 10px;color:#e0e0e0;font-size:clamp(11px,2vw,13px);position:relative;cursor:pointer;transition:border-color .2s;display:flex;align-items:center;gap:6px}
+.item:hover{border-color:#e94560}
+.item.matched{border-color:#4ade80;background:#052e16;pointer-events:none}
+.item.selected{border-color:#fbbf24}
+.emoji{font-size:18px;flex-shrink:0}
+.def{background:#0f3460;border:2px solid #1d4ed8;border-radius:10px;padding:8px 10px;color:#cbd5e1;font-size:clamp(10px,1.8vw,12px);cursor:pointer;transition:border-color .2s;line-height:1.4}
+.def:hover{border-color:#fbbf24}
+.def.matched{border-color:#4ade80;background:#052e16;pointer-events:none}
+.def.selected{border-color:#fbbf24}
+svg{position:fixed;top:0;left:0;width:100%;height:100%;pointer-events:none;z-index:999}
+line{stroke:#fbbf24;stroke-width:2.5;stroke-dasharray:6,3;animation:dash .4s linear infinite}
+line.matched{stroke:#4ade80;stroke-dasharray:none;animation:none}
+@keyframes dash{to{stroke-dashoffset:-9}}
+.btn{margin-top:10px;padding:8px 20px;background:#e94560;color:#fff;border:none;border-radius:8px;cursor:pointer;font-size:13px;font-weight:600}
+.btn:hover{background:#c73652}
+.msg{color:#4ade80;font-size:14px;margin-top:8px;text-align:center;min-height:20px}
+</style>
+</head>
+<body>
+<h1>🐱 Scratch Feature Tracing Game</h1>
+<div class="score">Score: <span id="sc">0</span> / 10</div>
+<div class="msg" id="msg"></div>
+<div class="game">
+  <div class="left" id="left"></div>
+  <div class="right" id="defs"></div>
+</div>
+<button class="btn" onclick="reset()">🔄 Restart</button>
+<svg id="svg"><defs><marker id="arr" markerWidth="6" markerHeight="6" refX="3" refY="3" orient="auto"><path d="M0,0L6,3L0,6Z" fill="#fbbf24"/></marker></defs></svg>
+
+<script>
+const data=[
+  {id:'stage',emoji:'🎭',name:'Stage',def:'The big area where characters act and you see your project play'},
+  {id:'sprite',emoji:'🐱',name:'Sprite',def:'A character or object in your project (cat, dog, ball, etc.)'},
+  {id:'spritelist',emoji:'📋',name:'Sprite List',def:'Shows all sprites; tap one here to edit its code'},
+  {id:'palette',emoji:'🧩',name:'Blocks Palette',def:'Contains all coding blocks grouped by color and type'},
+  {id:'script',emoji:'💻',name:'Script Area',def:'Where you snap blocks together; each sprite has its own scripts'},
+  {id:'flag',emoji:'🚩',name:'Green Flag',def:'Starts the project and runs all connected scripts'},
+  {id:'stop',emoji:'🛑',name:'Stop Button',def:'Stops all currently running scripts'},
+  {id:'addsprite',emoji:'➕',name:'Add Sprite',def:'Used to add a new sprite from the library'},
+  {id:'sound',emoji:'🎙️',name:'Sound Recorder',def:'Lets you record sounds or voice for sprites'},
+  {id:'home',emoji:'🏠',name:'Home Button',def:'Takes you back to the ScratchJr home screen'},
+];
+
+let selected=null,matches={},lines={},score=0;
+const svg=document.getElementById('svg');
+let dragLine=null;
+
+function shuffle(a){return a.sort(()=>Math.random()-.5)}
+
+function getCenter(el){
+  const r=el.getBoundingClientRect();
+  return{x:r.left+r.width/2,y:r.top+r.height/2};
+}
+
+function makeLine(x1,y1,x2,y2,cls=''){
+  const l=document.createElementNS('http://www.w3.org/2000/svg','line');
+  l.setAttribute('x1',x1);l.setAttribute('y1',y1);
+  l.setAttribute('x2',x2);l.setAttribute('y2',y2);
+  if(cls)l.setAttribute('class',cls);
+  svg.appendChild(l);
+  return l;
+}
+
+function reset(){
+  score=0;matches={};lines={};selected=null;
+  document.getElementById('sc').textContent=0;
+  document.getElementById('msg').textContent='';
+  svg.innerHTML='<defs><marker id="arr" markerWidth="6" markerHeight="6" refX="3" refY="3" orient="auto"><path d="M0,0L6,3L0,6Z" fill="#fbbf24"/></marker></defs>';
+  dragLine=null;
+  render();
+}
+
+function render(){
+  const left=document.getElementById('left');
+  const defs=document.getElementById('defs');
+  left.innerHTML='';defs.innerHTML='';
+  const shuffled=shuffle([...data]);
+  shuffled.forEach(d=>{
+    const el=document.createElement('div');
+    el.className='item';el.dataset.id=d.id;
+    el.innerHTML=`<span class="emoji">${d.emoji}</span><span>${d.name}</span>`;
+    el.addEventListener('pointerdown',e=>{e.preventDefault();selectItem(d.id,el)});
+    left.appendChild(el);
+  });
+  shuffle([...data]).forEach(d=>{
+    const el=document.createElement('div');
+    el.className='def';el.dataset.id=d.id;
+    el.textContent=d.def;
+    el.addEventListener('pointerdown',e=>{e.preventDefault();selectDef(d.id,el)});
+    defs.appendChild(el);
+  });
+}
+
+function selectItem(id,el){
+  if(matches[id])return;
+  document.querySelectorAll('.item').forEach(e=>e.classList.remove('selected'));
+  el.classList.add('selected');
+  selected={id,el,side:'item'};
+  if(dragLine){dragLine.remove();dragLine=null;}
+  const c=getCenter(el);
+  dragLine=makeLine(c.x,c.y,c.x,c.y);
+  document.addEventListener('pointermove',onMove);
+  document.addEventListener('pointerup',onUp,{once:true});
+}
+
+function onMove(e){
+  if(!dragLine)return;
+  const el=document.querySelector('.item.selected');
+  if(!el)return;
+  const c=getCenter(el);
+  dragLine.setAttribute('x1',c.x);dragLine.setAttribute('y1',c.y);
+  dragLine.setAttribute('x2',e.clientX);dragLine.setAttribute('y2',e.clientY);
+}
+
+function onUp(e){
+  document.removeEventListener('pointermove',onMove);
+  if(dragLine){dragLine.remove();dragLine=null;}
+  // check if pointer is over a def
+  const els=document.elementsFromPoint(e.clientX,e.clientY);
+  const defEl=els.find(el=>el.classList.contains('def'));
+  if(defEl&&selected){
+    selectDef(defEl.dataset.id,defEl);
+  } else {
+    document.querySelectorAll('.item').forEach(e=>e.classList.remove('selected'));
+    selected=null;
+  }
+}
+
+function selectDef(id,el){
+  if(!selected||selected.side!=='item'){
+    // allow clicking def first then item? Keep simple: item→def only
+    return;
+  }
+  const correct=selected.id===id;
+  if(correct){
+    matches[id]=true;
+    selected.el.classList.remove('selected');
+    selected.el.classList.add('matched');
+    el.classList.add('matched');
+    // draw permanent line
+    const c1=getCenter(selected.el),c2=getCenter(el);
+    makeLine(c1.x,c1.y,c2.x,c2.y,'matched');
+    score++;
+    document.getElementById('sc').textContent=score;
+    if(score===10)document.getElementById('msg').textContent='🎉 Perfect! You matched everything!';
+    else document.getElementById('msg').textContent='✅ Correct!';
+  } else {
+    document.getElementById('msg').textContent='❌ Try again!';
+    selected.el.classList.remove('selected');
+  }
+  selected=null;
+}
+
+window.addEventListener('resize',()=>{
+  // redraw matched lines
+  Object.keys(lines).forEach(id=>{if(lines[id])lines[id].remove()});
+  // simple: just re-render won't keep matches, so on resize just leave lines
+});
+
+reset();
+</script>
+
+</body>
+</html>
